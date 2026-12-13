@@ -7,6 +7,19 @@
 #include "RageUtil/File/RageFile.h"
 #include "RageUtil/Graphics/RageSurface.h"
 
+#include <cerrno>
+#include <cstring>
+
+static void
+FreePacket(avcodec::AVPacket* packet)
+{
+#if LIBAVCODEC_VERSION_MAJOR >= 59
+	avcodec::av_packet_unref(packet);
+#else
+	avcodec::av_free_packet(packet);
+#endif
+}
+
 static void
 FixLilEndian()
 {
@@ -126,7 +139,10 @@ MovieDecoder_FFMpeg::MovieDecoder_FFMpeg()
 	m_buffer = NULL;
 	m_fctx = NULL;
 	m_pStream = NULL;
+	m_codecContext = NULL;
 	m_iCurrentPacketOffset = -1;
+	m_bFlushSent = false;
+	std::memset(&m_Packet, 0, sizeof(m_Packet));
 	m_Frame = avcodec::av_frame_alloc();
 
 	Init();
@@ -134,14 +150,15 @@ MovieDecoder_FFMpeg::MovieDecoder_FFMpeg()
 
 MovieDecoder_FFMpeg::~MovieDecoder_FFMpeg()
 {
-	Init();
+	Close();
+	avcodec::av_frame_free(&m_Frame);
 }
 
 void
 MovieDecoder_FFMpeg::Init()
 {
 	if (m_iCurrentPacketOffset != -1) {
-		avcodec::av_free_packet(&m_Packet);
+		FreePacket(&m_Packet);
 		m_iCurrentPacketOffset = -1;
 	}
 
@@ -151,6 +168,7 @@ MovieDecoder_FFMpeg::Init()
 	m_iFrameNumber = -1; /* decode one frame and you're on the 0th */
 	m_fTimestampOffset = 0;
 	m_fLastFrame = 0;
+	m_bFlushSent = false;
 	if (m_swsctx) {
 		avcodec::sws_freeContext(m_swsctx);
 		m_swsctx = NULL;
@@ -227,7 +245,7 @@ MovieDecoder_FFMpeg::ReadPacket()
 	for (;;) {
 		if (m_iCurrentPacketOffset != -1) {
 			m_iCurrentPacketOffset = -1;
-			avcodec::av_free_packet(&m_Packet);
+			FreePacket(&m_Packet);
 		}
 
 		int ret = avcodec::av_read_frame(m_fctx, &m_Packet);
@@ -246,7 +264,7 @@ MovieDecoder_FFMpeg::ReadPacket()
 		}
 
 		/* It's not for the video stream; ignore it. */
-		avcodec::av_free_packet(&m_Packet);
+		FreePacket(&m_Packet);
 	}
 }
 
@@ -255,6 +273,80 @@ MovieDecoder_FFMpeg::ReadPacket()
 int
 MovieDecoder_FFMpeg::DecodePacket(float fTargetTime)
 {
+#if LIBAVCODEC_VERSION_MAJOR >= 59
+	for (;;) {
+		const int ret = avcodec::avcodec_receive_frame(m_codecContext, m_Frame);
+		if (ret == 0) {
+			const bool skipFrame =
+			  fTargetTime != -1 &&
+			  GetTimestamp() + GetFrameDuration() < fTargetTime &&
+			  ((m_iFrameNumber + 1) % 2) == 0;
+
+			if (m_Frame->best_effort_timestamp != AV_NOPTS_VALUE) {
+				m_fTimestamp = static_cast<float>(
+				  m_Frame->best_effort_timestamp *
+				  av_q2d(m_pStream->time_base));
+			} else {
+				m_fTimestamp += m_fLastFrameDelay;
+			}
+
+			m_fLastFrameDelay =
+			  static_cast<float>(av_q2d(m_pStream->time_base));
+			m_fLastFrameDelay +=
+			  m_Frame->repeat_pict * (m_fLastFrameDelay * 0.5f);
+			++m_iFrameNumber;
+
+			if (m_iFrameNumber == 0 && m_fTimestamp > 0) {
+				const float expect = 0;
+				const float actual = m_fTimestamp;
+				Locator::getLogger()->trace(
+				  "Expect {}, got {} -> {}", expect, actual, actual - expect);
+				m_fTimestampOffset = actual - expect;
+			}
+
+			if (skipFrame)
+				continue;
+			return 1;
+		}
+
+		if (ret == AVERROR_EOF) {
+			m_iEOF = 2;
+			return 0;
+		}
+		if (ret != AVERROR(EAGAIN)) {
+			Locator::getLogger()->warn(
+			  "avcodec_receive_frame: {}", ret);
+			return -1;
+		}
+
+		if (m_iEOF == 1) {
+			if (m_bFlushSent)
+				return 0;
+			const int flushRet =
+			  avcodec::avcodec_send_packet(m_codecContext, NULL);
+			if (flushRet < 0 && flushRet != AVERROR_EOF) {
+				Locator::getLogger()->warn(
+				  "avcodec_send_packet (flush): {}", flushRet);
+				return -1;
+			}
+			m_bFlushSent = true;
+			continue;
+		}
+
+		if (m_iCurrentPacketOffset == -1)
+			return 0;
+
+		const int sendRet =
+		  avcodec::avcodec_send_packet(m_codecContext, &m_Packet);
+		if (sendRet < 0) {
+			Locator::getLogger()->warn(
+			  "avcodec_send_packet: {}", sendRet);
+			return -1;
+		}
+		FreePacket(&m_Packet);
+		m_iCurrentPacketOffset = -1;
+	}
+#else
 	if (m_iEOF == 0 && m_iCurrentPacketOffset == -1)
 		return 0; /* no packet */
 
@@ -271,7 +363,7 @@ MovieDecoder_FFMpeg::DecodePacket(float fTargetTime)
 		bool bSkipThisFrame =
 		  fTargetTime != -1 &&
 		  GetTimestamp() + GetFrameDuration() < fTargetTime &&
-		  (m_pStream->codec->frame_number % 2) == 0;
+		  (m_codecContext->frame_number % 2) == 0;
 
 		int iGotFrame;
 		/* Hack: we need to send size = 0 to flush frames at the end, but we
@@ -279,7 +371,7 @@ MovieDecoder_FFMpeg::DecodePacket(float fTargetTime)
 		 */
 		m_Packet.data = m_Packet.size ? m_Packet.data : NULL;
 		int len = avcodec::avcodec_decode_video2(
-		  m_pStream->codec, m_Frame, &iGotFrame, &m_Packet);
+		  m_codecContext, m_Frame, &iGotFrame, &m_Packet);
 
 		if (len < 0) {
 			Locator::getLogger()->warn("avcodec_decode_video2: {}    ", len);
@@ -329,14 +421,14 @@ MovieDecoder_FFMpeg::DecodePacket(float fTargetTime)
 	}
 
 	return 0; /* packet done */
+#endif
 }
 
 void
 MovieDecoder_FFMpeg::GetFrame(RageSurface* pSurface)
 {
-	avcodec::AVPicture pict;
-	pict.data[0] = (unsigned char*)pSurface->pixels;
-	pict.linesize[0] = pSurface->pitch;
+	uint8_t* dstData[4] = { (uint8_t*)pSurface->pixels, NULL, NULL, NULL };
+	int dstLinesize[4] = { pSurface->pitch, 0, 0, 0 };
 
 	/* XXX 1: Do this in one of the Open() methods instead?
 	 * XXX 2: The problem of doing this in Open() is that m_AVTexfmt is not
@@ -346,7 +438,7 @@ MovieDecoder_FFMpeg::GetFrame(RageSurface* pSurface)
 		m_swsctx = avcodec::sws_getCachedContext(m_swsctx,
 												 GetWidth(),
 												 GetHeight(),
-												 m_pStream->codec->pix_fmt,
+												 m_codecContext->pix_fmt,
 												 GetWidth(),
 												 GetHeight(),
 												 m_AVTexfmt,
@@ -358,7 +450,7 @@ MovieDecoder_FFMpeg::GetFrame(RageSurface* pSurface)
 			Locator::getLogger()->warn("Cannot initialize sws conversion context for ({},{}) {}->{}",
 			  GetWidth(),
 			  GetHeight(),
-			  static_cast<int>(m_pStream->codec->pix_fmt),
+			  static_cast<int>(m_codecContext->pix_fmt),
 			  static_cast<int>(m_AVTexfmt));
 			return;
 		}
@@ -369,8 +461,8 @@ MovieDecoder_FFMpeg::GetFrame(RageSurface* pSurface)
 					   m_Frame->linesize,
 					   0,
 					   GetHeight(),
-					   pict.data,
-					   pict.linesize);
+					   dstData,
+					   dstLinesize);
 }
 
 static std::string
@@ -400,8 +492,10 @@ MovieTexture_FFMpeg::RegisterProtocols()
 		return;
 	Done = true;
 
+#if LIBAVCODEC_VERSION_MAJOR < 58
 	avcodec::avcodec_register_all();
 	avcodec::av_register_all();
+#endif
 }
 
 static int
@@ -476,16 +570,21 @@ MovieDecoder_FFMpeg::Open(const std::string& sFile)
 		return "Couldn't find any video streams";
 	m_pStream = m_fctx->streams[stream_idx];
 
+#if LIBAVCODEC_VERSION_MAJOR >= 59
+	if (m_pStream->codecpar->codec_id == avcodec::AV_CODEC_ID_NONE)
+		return ssprintf("Unsupported codec %08x", m_pStream->codecpar->codec_tag);
+#else
 	if (m_pStream->codec->codec_id == avcodec::CODEC_ID_NONE)
 		return ssprintf("Unsupported codec %08x", m_pStream->codec->codec_tag);
+#endif
 
 	std::string sError = OpenCodec();
 	if (!sError.empty())
 		return ssprintf("AVCodec (%s): %s", sFile.c_str(), sError.c_str());
 
-	Locator::getLogger()->debug("Bitrate: {}", m_pStream->codec->bit_rate);
+	Locator::getLogger()->debug("Bitrate: {}", m_codecContext->bit_rate);
 	Locator::getLogger()->debug("Codec pixel format: {}",
-			   avcodec::av_get_pix_fmt_name(m_pStream->codec->pix_fmt));
+			   avcodec::av_get_pix_fmt_name(m_codecContext->pix_fmt));
 
 	return std::string();
 }
@@ -494,7 +593,7 @@ std::string
 MovieDecoder_FFMpeg::OpenCodec()
 {
 	if (m_iCurrentPacketOffset != -1) {
-		avcodec::av_free_packet(&m_Packet);
+		FreePacket(&m_Packet);
 		m_iCurrentPacketOffset = -1;
 	}
 
@@ -504,8 +603,28 @@ MovieDecoder_FFMpeg::OpenCodec()
 	m_iFrameNumber = -1; /* decode one frame and you're on the 0th */
 	m_fTimestampOffset = 0;
 	m_fLastFrame = 0;
+	m_bFlushSent = false;
 
 	ASSERT(m_pStream != NULL);
+#if LIBAVCODEC_VERSION_MAJOR >= 59
+	if (m_codecContext)
+		avcodec::avcodec_free_context(&m_codecContext);
+
+	const avcodec::AVCodec* pCodec =
+	  avcodec::avcodec_find_decoder(m_pStream->codecpar->codec_id);
+	if (pCodec == NULL)
+		return ssprintf("Couldn't find decoder %i",
+						m_pStream->codecpar->codec_id);
+
+	m_codecContext = avcodec::avcodec_alloc_context3(pCodec);
+	if (m_codecContext == NULL)
+		return "Couldn't allocate codec context";
+
+	int ret =
+	  avcodec::avcodec_parameters_to_context(m_codecContext, m_pStream->codecpar);
+	if (ret < 0)
+		return std::string(averr_ssprintf(ret, "Couldn't copy codec parameters"));
+#else
 	if (m_pStream->codec->codec)
 		avcodec::avcodec_close(m_pStream->codec);
 
@@ -514,20 +633,28 @@ MovieDecoder_FFMpeg::OpenCodec()
 	if (pCodec == NULL)
 		return ssprintf("Couldn't find decoder %i", m_pStream->codec->codec_id);
 
+	m_codecContext = m_pStream->codec;
 	m_pStream->codec->workaround_bugs = 1;
 	m_pStream->codec->idct_algo = FF_IDCT_AUTO;
 	m_pStream->codec->error_concealment = 3;
 
 	if (pCodec->capabilities & CODEC_CAP_DR1)
 		m_pStream->codec->flags |= CODEC_FLAG_EMU_EDGE;
+#endif
 
 	Locator::getLogger()->trace("Opening codec {}", pCodec->name);
 
-	int ret = avcodec::avcodec_open2(m_pStream->codec, pCodec, NULL);
+#if LIBAVCODEC_VERSION_MAJOR >= 59
+	ret = avcodec::avcodec_open2(m_codecContext, pCodec, NULL);
+#else
+	int ret = avcodec::avcodec_open2(m_codecContext, pCodec, NULL);
+#endif
 	if (ret < 0)
 		return std::string(
 		  averr_ssprintf(ret, "Couldn't open codec \"%s\"", pCodec->name));
-	ASSERT(m_pStream->codec->codec != NULL);
+#if LIBAVCODEC_VERSION_MAJOR < 59
+	ASSERT(m_codecContext->codec != NULL);
+#endif
 
 	return std::string();
 }
@@ -535,10 +662,14 @@ MovieDecoder_FFMpeg::OpenCodec()
 void
 MovieDecoder_FFMpeg::Close()
 {
-	if (m_pStream && m_pStream->codec->codec) {
-		avcodec::avcodec_close(m_pStream->codec);
-		m_pStream = NULL;
-	}
+#if LIBAVCODEC_VERSION_MAJOR >= 59
+	if (m_codecContext)
+		avcodec::avcodec_free_context(&m_codecContext);
+#else
+	if (m_pStream && m_codecContext && m_codecContext->codec)
+		avcodec::avcodec_close(m_codecContext);
+#endif
+	m_pStream = NULL;
 
 	if (m_fctx) {
 		avcodec::avformat_close_input(&m_fctx);

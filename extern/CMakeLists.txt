@@ -88,7 +88,11 @@ if(_proc STREQUAL "x86_64" AND UNIX AND NOT APPLE)
     if(ETTERNA_USES_GLIBC)
         add_subdirectory(ffmpeg)
     else()
-        include("${PROJECT_SOURCE_DIR}/CMake/Helpers/SetupFFMPEG.cmake")
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
+            libavformat libavcodec libavutil libswscale)
+        add_library(ffmpeg INTERFACE)
+        target_link_libraries(ffmpeg INTERFACE PkgConfig::FFMPEG)
     endif()
 endif()
 

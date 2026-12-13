@@ -65,7 +65,7 @@ For Pop_OS!, install the `Debian` dependencies, then refer to the [Pop_OS! Notes
 - Fedora: `dnf install openssl-devel libX11-devel libcurl-devel mesa-libGLU-devel libXrandr-devel libogg-devel pulseaudio-libs-devel alsa-lib-devel jack-audio-connection-kit-devel`
 - Arch: `pacman -S openssl libx11 libxrandr curl mesa glu libogg pulseaudio jack`
 - Alpine: `apk add build-base openssl-dev libx11-dev libxrandr-dev curl-dev mesa-dev glu-dev pulseaudio-dev libogg-dev alsa-lib-dev jack-dev`
-- Void Linux (musl): The build compiles the bundled FFmpeg for musl instead of linking the bundled glibc libraries.
+- Void Linux (musl): Install the FFmpeg development package; CMake uses its FFmpeg libraries instead of the bundled glibc libraries.
 
 ### Pop_OS! Notes
 

@@ -8,10 +8,24 @@ struct RageSurface;
 
 namespace avcodec {
 extern "C" {
+#include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libswscale/swscale.h>
 #include <libavutil/pixdesc.h>
 }
+
+#if LIBAVCODEC_VERSION_MAJOR >= 59
+using PixelFormat = AVPixelFormat;
+constexpr auto PIX_FMT_YUYV422 = AV_PIX_FMT_YUYV422;
+constexpr auto PIX_FMT_BGRA = AV_PIX_FMT_BGRA;
+constexpr auto PIX_FMT_ARGB = AV_PIX_FMT_ARGB;
+constexpr auto PIX_FMT_ABGR = AV_PIX_FMT_ABGR;
+constexpr auto PIX_FMT_RGBA = AV_PIX_FMT_RGBA;
+constexpr auto PIX_FMT_RGB24 = AV_PIX_FMT_RGB24;
+constexpr auto PIX_FMT_BGR24 = AV_PIX_FMT_BGR24;
+constexpr auto PIX_FMT_RGB555 = AV_PIX_FMT_RGB555;
+constexpr auto PIX_FMT_NB = AV_PIX_FMT_NB;
+#endif
 };
 
 #define STEPMANIA_FFMPEG_BUFFER_SIZE 4096
@@ -57,8 +71,8 @@ class MovieDecoder_FFMpeg : public MovieDecoder
 	void GetFrame(RageSurface* pOut);
 	int DecodeFrame(float fTargetTime);
 
-	int GetWidth() const { return m_pStream->codec->width; }
-	int GetHeight() const { return m_pStream->codec->height; }
+	int GetWidth() const { return m_codecContext->width; }
+	int GetHeight() const { return m_codecContext->height; }
 
 	RageSurface* CreateCompatibleSurface(int iTextureWidth,
 										 int iTextureHeight,
@@ -75,6 +89,7 @@ class MovieDecoder_FFMpeg : public MovieDecoder
 	int DecodePacket(float fTargetTime);
 
 	avcodec::AVStream* m_pStream;
+	avcodec::AVCodecContext* m_codecContext;
 	avcodec::AVFrame* m_Frame;
 	avcodec::PixelFormat m_AVTexfmt; /* PixelFormat of output surface */
 	avcodec::SwsContext* m_swsctx;
@@ -96,6 +111,7 @@ class MovieDecoder_FFMpeg : public MovieDecoder
 	 * 1 = EOF from ReadPacket
 	 * 2 = EOF from ReadPacket and DecodePacket */
 	int m_iEOF;
+	bool m_bFlushSent;
 };
 
 static struct AVPixelFormat_t
