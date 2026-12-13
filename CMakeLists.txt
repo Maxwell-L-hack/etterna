@@ -47,7 +47,7 @@ set(WITH_VULKAN TRUE CACHE BOOL "Compile Vulkan support (Requires Vulkan SDK to 
 set(WITH_VULKAN_LINUX_EXTRAS FALSE CACHE BOOL "Link additional Vulkan dependencies (fix for some Linux distros)")
 
 # Discord doesn't seem to provide Linux arm64 binaries...
-set(SUPPORT_DISCORD_SDK ON)
+option(SUPPORT_DISCORD_SDK "Compile with Discord Social SDK" ON)
 if(UNIX AND NOT APPLE)
     string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _proc)
     if(_proc MATCHES "^(arm64|aarch64)$")

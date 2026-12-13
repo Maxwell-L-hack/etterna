@@ -158,6 +158,10 @@ For the `OPENSSL_ROOT_DIR` parameter, set the directory for where ever the opens
 
 Users building without Crashpad may choose to add the `-DWITH_CRASHPAD=OFF` option at the beginning of the command.
 
+To build without Discord Rich Presence, for example when the bundled Discord
+SDK is not compatible with your Linux libc, pass `-DSUPPORT_DISCORD_SDK=OFF`
+to CMake.
+
 Users of Linux be aware that the game builds on the `Debug` target by default. Here are better alternatives:
 
 - `-DCMAKE_BUILD_TYPE=Release` - Builds Release binary with no symbols, normal optimization.
