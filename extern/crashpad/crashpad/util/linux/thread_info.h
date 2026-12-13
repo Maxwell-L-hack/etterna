@@ -15,7 +15,6 @@
 #ifndef CRASHPAD_UTIL_LINUX_THREAD_INFO_H_
 #define CRASHPAD_UTIL_LINUX_THREAD_INFO_H_
 
-#include <features.h>
 #include <stdint.h>
 #include <sys/user.h>
 
