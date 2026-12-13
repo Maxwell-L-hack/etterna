@@ -85,7 +85,11 @@ if(MSVC)
 endif()
 
 if(_proc STREQUAL "x86_64" AND UNIX AND NOT APPLE)
-    add_subdirectory(ffmpeg)
+    if(ETTERNA_USES_GLIBC)
+        add_subdirectory(ffmpeg)
+    else()
+        include("${PROJECT_SOURCE_DIR}/CMake/Helpers/SetupFFMPEG.cmake")
+    endif()
 endif()
 
 ## IDE Folder Organization

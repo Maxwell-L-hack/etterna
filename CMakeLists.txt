@@ -24,6 +24,11 @@ project(Etterna
         HOMEPAGE_URL https://github.com/etternagame/etterna/
         LANGUAGES C CXX ASM)
 
+include(CheckCSourceCompiles)
+check_c_source_compiles(
+    "#include <features.h>\n#ifndef __GLIBC__\n#error Not glibc\n#endif\nint main(void) { return 0; }"
+    ETTERNA_USES_GLIBC)
+
 ## CMake and Compiler Setup
 set(CMAKE_CXX_STANDARD 20)                                      # Minimum C++ Version
 set(CMAKE_CXX_EXTENSIONS OFF)                                   # True if compiler extensions are necessary. (Changes -std flag)
