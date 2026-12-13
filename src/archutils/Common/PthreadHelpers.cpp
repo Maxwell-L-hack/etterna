@@ -37,31 +37,39 @@ static bool g_bUsingNPTL = false;
 
 #define gettid() syscall(SYS_gettid)
 
-#ifndef _CS_GNU_LIBPTHREAD_VERSION
+#if defined(__GLIBC__) && !defined(_CS_GNU_LIBPTHREAD_VERSION)
 #define _CS_GNU_LIBPTHREAD_VERSION 3
 #endif
 
 std::string
 ThreadsVersion()
 {
+#if defined(__GLIBC__)
 	char buf[1024] = "(error)";
 	int ret = confstr(_CS_GNU_LIBPTHREAD_VERSION, buf, sizeof(buf));
 	if (ret == -1)
 		return "(unknown)";
 
 	return buf;
+#else
+	return "(unknown)";
+#endif
 }
 
 /* Crash-conditions-safe: */
 bool
 UsingNPTL()
 {
+#if defined(__GLIBC__)
 	char buf[1024] = "";
 	int ret = confstr(_CS_GNU_LIBPTHREAD_VERSION, buf, sizeof(buf));
 	if (ret == -1)
 		return false;
 
 	return !strncmp(buf, "NPTL", 4);
+#else
+	return true;
+#endif
 }
 /* Crash-conditions-safe: */
 void

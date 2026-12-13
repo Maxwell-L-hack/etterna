@@ -17,8 +17,6 @@
 
 #include_next <sys/user.h>
 
-#include <features.h>
-
 // glibc for 64-bit ARM uses different names for these structs prior to 2.20.
 // However, Debian's glibc 2.19-8 backported the change so it's not sufficient
 // to only test the version. user_pt_regs and user_fpsimd_state are actually

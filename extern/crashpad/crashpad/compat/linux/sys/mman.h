@@ -17,8 +17,6 @@
 
 #include_next <sys/mman.h>
 
-#include <features.h>
-
 // There's no memfd_create() wrapper before glibc 2.27.
 // This can't select for glibc < 2.27 because linux-chromeos-rel bots build this
 // code using a sysroot which has glibc 2.27, but then run it on Ubuntu 16.04,
