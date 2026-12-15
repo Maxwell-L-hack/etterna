@@ -13,7 +13,7 @@
 static void
 FreePacket(avcodec::AVPacket* packet)
 {
-#if LIBAVCODEC_VERSION_MAJOR >= 59
+#if LIBAVCODEC_VERSION_MAJOR >= 57
 	avcodec::av_packet_unref(packet);
 #else
 	avcodec::av_free_packet(packet);
@@ -273,7 +273,7 @@ MovieDecoder_FFMpeg::ReadPacket()
 int
 MovieDecoder_FFMpeg::DecodePacket(float fTargetTime)
 {
-#if LIBAVCODEC_VERSION_MAJOR >= 59
+#if LIBAVCODEC_VERSION_MAJOR >= 57
 	for (;;) {
 		const int ret = avcodec::avcodec_receive_frame(m_codecContext, m_Frame);
 		if (ret == 0) {
@@ -570,7 +570,7 @@ MovieDecoder_FFMpeg::Open(const std::string& sFile)
 		return "Couldn't find any video streams";
 	m_pStream = m_fctx->streams[stream_idx];
 
-#if LIBAVCODEC_VERSION_MAJOR >= 59
+#if LIBAVCODEC_VERSION_MAJOR >= 57
 	if (m_pStream->codecpar->codec_id == avcodec::AV_CODEC_ID_NONE)
 		return ssprintf("Unsupported codec %08x", m_pStream->codecpar->codec_tag);
 #else
@@ -606,7 +606,7 @@ MovieDecoder_FFMpeg::OpenCodec()
 	m_bFlushSent = false;
 
 	ASSERT(m_pStream != NULL);
-#if LIBAVCODEC_VERSION_MAJOR >= 59
+#if LIBAVCODEC_VERSION_MAJOR >= 57
 	if (m_codecContext)
 		avcodec::avcodec_free_context(&m_codecContext);
 
@@ -644,7 +644,7 @@ MovieDecoder_FFMpeg::OpenCodec()
 
 	Locator::getLogger()->trace("Opening codec {}", pCodec->name);
 
-#if LIBAVCODEC_VERSION_MAJOR >= 59
+#if LIBAVCODEC_VERSION_MAJOR >= 57
 	ret = avcodec::avcodec_open2(m_codecContext, pCodec, NULL);
 #else
 	int ret = avcodec::avcodec_open2(m_codecContext, pCodec, NULL);
@@ -652,7 +652,7 @@ MovieDecoder_FFMpeg::OpenCodec()
 	if (ret < 0)
 		return std::string(
 		  averr_ssprintf(ret, "Couldn't open codec \"%s\"", pCodec->name));
-#if LIBAVCODEC_VERSION_MAJOR < 59
+#if LIBAVCODEC_VERSION_MAJOR < 57
 	ASSERT(m_codecContext->codec != NULL);
 #endif
 
@@ -662,7 +662,7 @@ MovieDecoder_FFMpeg::OpenCodec()
 void
 MovieDecoder_FFMpeg::Close()
 {
-#if LIBAVCODEC_VERSION_MAJOR >= 59
+#if LIBAVCODEC_VERSION_MAJOR >= 57
 	if (m_codecContext)
 		avcodec::avcodec_free_context(&m_codecContext);
 #else

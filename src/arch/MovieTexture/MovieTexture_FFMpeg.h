@@ -14,7 +14,7 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
-#if LIBAVCODEC_VERSION_MAJOR >= 59
+#if LIBAVCODEC_VERSION_MAJOR >= 57
 using PixelFormat = AVPixelFormat;
 constexpr auto PIX_FMT_YUYV422 = AV_PIX_FMT_YUYV422;
 constexpr auto PIX_FMT_BGRA = AV_PIX_FMT_BGRA;
